@@ -3,9 +3,22 @@ from pathlib import Path
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+import sys
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+sys.path.insert(0, str(ROOT))
+
+from src.risk.portfolio_risk import (
+    calculate_portfolio_returns,
+    historical_var,
+    expected_shortfall,
+    portfolio_statistics,
+    maximum_drawdown,
+    calculate_ewma,
+)
 
 DATA_DIR = ROOT / "data" / "processed"
 
@@ -156,9 +169,28 @@ if page == "Overview":
         },
     )
 
-    fig.add_vline(x=0, line_dash="dash")
+    fig.add_vline(
+        x=0,
+        line_dash="dash",
+        line_color="#94A3B8",
+    )
 
-    fig.add_hline(y=0, line_dash="dot")
+    fig.add_hline(
+        y=0,
+        line_dash="dot",
+        line_color="#64748B",
+    )
+
+    fig.update_xaxes(
+        tickmode="array",
+        tickvals=[-1, 0, 1],
+        ticktext=["Day -1", "Event Day", "Day +1"],
+    )
+
+    fig.update_layout(
+        height=350,
+        margin=dict(l=10, r=10, t=20, b=10),
+    )
 
     st.plotly_chart(fig)
 
@@ -408,54 +440,179 @@ elif page == "Portfolio Risk":
 
     st.title("Portfolio Risk Analytics")
 
-    risk = load_csv(
-        DATA_DIR / "risk" / "risk_summary.csv"
+    st.caption(
+        "Interactive historical portfolio risk modeling"
     )
 
-    summary = load_csv(
-        DATA_DIR / "risk" / "portfolio_summary.csv"
+    # Load financial data.
+    returns = load_csv(
+        DATA_DIR / "simple_returns.csv",
+        index_col="Date",
+        parse_dates=True,
     )
 
-    contributions = load_csv(
-        DATA_DIR / "risk" / "risk_contributions.csv",
-        index_col=0,
-    ).reset_index()
+    with open(
+        ROOT / "config" / "settings.yaml",
+        encoding="utf-8",
+    ) as file:
+        config = yaml.safe_load(file)
 
-    contributions = contributions.rename(
-        columns={"index": "Asset"}
+    returns = returns.loc[
+        config["study"]["start_date"]:
+        config["study"]["end_date"]
+    ]
+
+    # Portfolio controls.
+    col1, col2 = st.columns(2)
+
+    portfolio_value = col1.number_input(
+        "Portfolio Value ($)",
+        min_value=1000,
+        max_value=100_000_000,
+        value=int(config["risk"]["portfolio_value"]),
+        step=10000,
     )
 
-    selected = st.selectbox(
-        "Confidence level",
-        risk["Confidence Level"].tolist(),
-        format_func=lambda x: f"{x:.0%}",
+    confidence = col2.slider(
+        "Confidence Level (%)",
+        min_value=90.0,
+        max_value=99.5,
+        value=99.0,
+        step=0.5,
+    ) / 100
+
+    st.subheader("Portfolio Allocation")
+
+    default_weights = pd.DataFrame({
+        "Asset": list(
+            config["risk"]["portfolio_weights"].keys()
+        ),
+        "Weight (%)": [
+            weight * 100
+            for weight in
+            config["risk"]["portfolio_weights"].values()
+        ],
+    })
+
+    edited_weights = st.data_editor(
+        default_weights,
+        hide_index=True,
+        disabled=["Asset"],
+        num_rows="fixed",
+        key="portfolio_weights_editor",
+        column_config={
+            "Weight (%)": st.column_config.NumberColumn(
+                min_value=0.0,
+                max_value=100.0,
+                step=1.0,
+                format="%.1f",
+                required=True,
+            )
+        },
     )
 
-    row = risk.loc[
-        risk["Confidence Level"] == selected
-    ].iloc[0]
+    if edited_weights["Weight (%)"].isna().any():
+
+        st.warning("Every asset requires a weight.")
+
+        st.stop()
+
+    total_weight = edited_weights["Weight (%)"].sum()
+
+    st.metric(
+        "Total Portfolio Allocation",
+        f"{total_weight:.1f}%",
+    )
+
+    if abs(total_weight - 100) > 0.000001:
+
+        st.warning(
+            "Portfolio weights must total exactly 100%."
+        )
+
+        st.stop()
+
+    weights = edited_weights.set_index("Asset")[
+        "Weight (%)"
+    ].astype(float) / 100
+
+    # Run our financial risk engine.
+    portfolio_returns = calculate_portfolio_returns(
+        returns,
+        weights,
+    )
+
+    var = historical_var(
+        portfolio_returns,
+        confidence,
+    )
+
+    es = expected_shortfall(
+        portfolio_returns,
+        confidence,
+    )
+
+    volatility, contributions = portfolio_statistics(
+        returns,
+        weights,
+    )
+
+    drawdown = maximum_drawdown(
+        portfolio_returns
+    )
+
+    ewma = calculate_ewma(
+        portfolio_returns,
+        config["risk"]["ewma_lambda"],
+    )
+
+    st.divider()
+
+    st.subheader("Portfolio Risk Summary")
 
     col1, col2, col3 = st.columns(3)
 
     col1.metric(
         "Historical VaR",
-        f"${row['VaR Dollars']:,.0f}",
+        f"${var * portfolio_value:,.0f}",
     )
 
     col2.metric(
         "Expected Shortfall",
-        f"${row['ES Dollars']:,.0f}",
+        f"${es * portfolio_value:,.0f}",
     )
 
     col3.metric(
         "Annualized Volatility",
-        f"{summary['Annualized Volatility'].iloc[0]:.2%}",
+        f"{volatility:.2%}",
     )
 
-    st.subheader("Capital Allocation vs. Risk Contribution")
+    col4, col5, col6 = st.columns(3)
+
+    col4.metric(
+        "VaR (% of Portfolio)",
+        f"{var:.2%}",
+    )
+
+    col5.metric(
+        "Maximum Drawdown",
+        f"{drawdown:.2%}",
+    )
+
+    col6.metric(
+        "EWMA Volatility",
+        f"{ewma.iloc[-1]:.2%}",
+    )
+
+    # Risk contribution chart.
+    st.subheader(
+        "Capital Allocation vs. Risk Contribution"
+    )
+
+    contributions.index.name = "Asset"
 
     chart_data = percentage_table(
-        contributions,
+        contributions.reset_index(),
         ["Weight", "Share of Portfolio Risk"],
     )
 
@@ -474,11 +631,66 @@ elif page == "Portfolio Risk":
         },
     )
 
+    fig.update_layout(height=400)
+
     st.plotly_chart(fig)
 
+    # Portfolio loss distribution.
+    st.subheader("Daily Portfolio Loss Distribution")
+
+    loss_data = pd.DataFrame({
+        "Loss (%)": -portfolio_returns * 100
+    })
+
+    fig_loss = px.histogram(
+        loss_data,
+        x="Loss (%)",
+        nbins=80,
+        color_discrete_sequence=["#4EA5FF"],
+    )
+
+    fig_loss.add_vline(
+        x=var * 100,
+        line_color="#F5B942",
+        line_dash="dash",
+        annotation_text="VaR",
+    )
+
+    fig_loss.add_vline(
+        x=es * 100,
+        line_color="#F87171",
+        line_dash="dash",
+        annotation_text="Expected Shortfall",
+    )
+
+    fig_loss.update_layout(height=380)
+
+    st.plotly_chart(fig_loss)
+
+    # Time-varying portfolio volatility.
+    st.subheader("EWMA Portfolio Volatility")
+
+    fig_ewma = px.line(
+        ewma * 100,
+        color_discrete_sequence=["#22C9A8"],
+        labels={
+            "value": "Annualized Volatility (%)",
+            "index": "Date",
+        },
+    )
+
+    fig_ewma.update_layout(
+        showlegend=False,
+        height=350,
+    )
+
+    st.plotly_chart(fig_ewma)
+
     st.caption(
-        "Hypothetical $1 million portfolio. "
-        "Historical one-day loss estimates."
+        "Hypothetical constant-weight portfolio. "
+        "Risk estimates use historical returns from "
+        "2015–2025. VaR and Expected Shortfall are "
+        "one-day measures."
     )
 
 
