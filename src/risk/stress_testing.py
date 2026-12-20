@@ -5,7 +5,13 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from portfolio_risk import calculate_portfolio_returns
+if __package__:
+
+    from .portfolio_risk import calculate_portfolio_returns
+
+else:
+
+    from portfolio_risk import calculate_portfolio_returns
 
 
 ROOT = Path(__file__).resolve().parents[2]

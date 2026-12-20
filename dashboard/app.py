@@ -20,6 +20,11 @@ from src.risk.portfolio_risk import (
     calculate_ewma,
 )
 
+from src.risk.stress_testing import (
+    hypothetical_stress_tests,
+    historical_stress_tests,
+)
+
 DATA_DIR = ROOT / "data" / "processed"
 
 REFERENCE_DIR = ROOT / "data" / "reference"
@@ -85,10 +90,49 @@ page = st.sidebar.radio(
         "Market Performance",
         "Geopolitical Events",
         "Event Studies",
+        "Financial Spillovers",
         "Portfolio Risk",
         "Stress Testing",
     ],
 )
+
+with open(
+    ROOT / "config" / "settings.yaml",
+    encoding="utf-8",
+) as file:
+    app_config = yaml.safe_load(file)
+
+
+if "active_weights" not in st.session_state:
+
+    st.session_state["active_weights"] = (
+        app_config["risk"]["portfolio_weights"].copy()
+    )
+
+
+if "active_portfolio_value" not in st.session_state:
+
+    st.session_state["active_portfolio_value"] = (
+        app_config["risk"]["portfolio_value"]
+    )
+
+
+# Restore the last valid allocation when revisiting Portfolio Risk.
+if (
+    page == "Portfolio Risk"
+    and st.session_state.get("last_dashboard_page") != page
+):
+
+    st.session_state["editor_base_weights"] = (
+        st.session_state["active_weights"].copy()
+    )
+
+    st.session_state["editor_base_value"] = (
+        st.session_state["active_portfolio_value"]
+    )
+
+
+st.session_state["last_dashboard_page"] = page
 
 st.sidebar.divider()
 
@@ -142,7 +186,7 @@ if page == "Overview":
 
     col2.metric("Semiconductor CAAR", f"{soxx:.2%}")
 
-    col3.metric("Portfolio VaR · 99%", f"{var_99:.2%}")
+    col3.metric("Baseline VaR · 99%", f"{var_99:.2%}")
 
     col4.metric("Pilot Events", int(pilot_count))
 
@@ -431,6 +475,173 @@ elif page == "Event Studies":
             DATA_DIR / "robustness" / "robustness_chart.png"
         )
 
+# =========================================================
+# FINANCIAL SPILLOVERS
+# =========================================================
+
+elif page == "Financial Spillovers":
+
+    st.title("Financial Volatility and Regional Spillovers")
+
+    st.caption(
+        "Historical volatility dynamics and "
+        "cross-market equity interconnectedness"
+    )
+
+    results = load_csv(
+        DATA_DIR / "spillovers" / "spillover_summary.csv"
+    )
+
+    ewt = results.loc[
+        results["Metric"] == "EWT Volatility"
+    ].iloc[0]
+
+    soxx = results.loc[
+        results["Metric"] == "SOXX Volatility"
+    ].iloc[0]
+
+    correlation = results.loc[
+        results["Metric"] == "Regional Correlation"
+    ].iloc[0]
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Taiwan Post-Event Volatility",
+        f"{ewt['Post Average']:.2%}",
+    )
+
+    col2.metric(
+        "Semiconductor Post-Event Volatility",
+        f"{soxx['Post Average']:.2%}",
+    )
+
+    col3.metric(
+        "Regional Post-Event Correlation",
+        f"{correlation['Post Average']:.3f}",
+    )
+
+    returns = load_csv(
+        DATA_DIR / "simple_returns.csv",
+        index_col="Date",
+        parse_dates=True,
+    )
+
+    events = load_csv(
+        REFERENCE_DIR / "taiwan_strait_events.csv",
+        parse_dates=["candidate_us_session"],
+    )
+
+    events = events.loc[events["status"] == "pilot"]
+
+    window = st.slider(
+        "Rolling Analysis Window (Trading Days)",
+        min_value=10,
+        max_value=120,
+        value=20,
+        step=5,
+    )
+
+    # Interactive rolling volatility.
+    st.subheader("Rolling Annualized Volatility")
+
+    volatility = (
+        returns[["EWT", "SOXX"]]
+        .rolling(window)
+        .std()
+        * (252 ** 0.5)
+        * 100
+    )
+
+    volatility = volatility.loc[
+        "2015-01-01":"2025-12-31"
+    ]
+
+    fig_vol = px.line(
+        volatility,
+        color_discrete_sequence=COLORS,
+        labels={
+            "value": "Annualized Volatility (%)",
+            "variable": "Asset",
+        },
+    )
+
+    for date in events["candidate_us_session"]:
+
+        fig_vol.add_vline(
+            x=date,
+            line_color="#94A3B8",
+            line_dash="dash",
+            opacity=0.4,
+        )
+
+    fig_vol.update_layout(height=400)
+
+    st.plotly_chart(fig_vol)
+
+    # Interactive rolling correlations.
+    st.subheader("Regional Equity Correlations")
+
+    regional_asset = st.selectbox(
+        "Compare Taiwan Against",
+        ["MCHI", "EWJ", "EWY", "EWH", "SOXX"],
+    )
+
+    rolling_corr = (
+        returns["EWT"]
+        .rolling(window)
+        .corr(returns[regional_asset])
+    )
+
+    rolling_corr = rolling_corr.loc[
+        "2015-01-01":"2025-12-31"
+    ]
+
+    fig_corr = px.line(
+        rolling_corr,
+        color_discrete_sequence=["#22C9A8"],
+    )
+
+    fig_corr.update_yaxes(
+        range=[-1, 1],
+        title="Correlation",
+    )
+
+    for date in events["candidate_us_session"]:
+
+        fig_corr.add_vline(
+            x=date,
+            line_color="#94A3B8",
+            line_dash="dash",
+            opacity=0.4,
+        )
+
+    fig_corr.update_layout(
+        showlegend=False,
+        height=400,
+    )
+
+    st.plotly_chart(fig_corr)
+
+    st.subheader("Pre-Event vs. Post-Event Research Results")
+
+    st.dataframe(
+        results.round(4),
+        hide_index=True,
+    )
+
+    st.caption(
+        "The research statistics use fixed 20-session "
+        "pre-event and post-event windows. "
+        "The rolling-window slider changes the exploratory "
+        "charts only."
+    )
+
+    st.info(
+        "The estimated increases in volatility and average "
+        "regional correlation were not statistically "
+        "significant in the six-event pilot sample."
+    )
 
 # =========================================================
 # PORTFOLIO RISK
@@ -469,7 +680,7 @@ elif page == "Portfolio Risk":
         "Portfolio Value ($)",
         min_value=1000,
         max_value=100_000_000,
-        value=int(config["risk"]["portfolio_value"]),
+        value=int(st.session_state["editor_base_value"]),
         step=10000,
     )
 
@@ -485,12 +696,12 @@ elif page == "Portfolio Risk":
 
     default_weights = pd.DataFrame({
         "Asset": list(
-            config["risk"]["portfolio_weights"].keys()
+            st.session_state["editor_base_weights"].keys()
         ),
         "Weight (%)": [
             weight * 100
             for weight in
-            config["risk"]["portfolio_weights"].values()
+            st.session_state["editor_base_weights"].values()
         ],
     })
 
@@ -535,6 +746,10 @@ elif page == "Portfolio Risk":
     weights = edited_weights.set_index("Asset")[
         "Weight (%)"
     ].astype(float) / 100
+
+    st.session_state["active_weights"] = weights.to_dict()
+
+    st.session_state["active_portfolio_value"] = portfolio_value
 
     # Run our financial risk engine.
     portfolio_returns = calculate_portfolio_returns(
@@ -702,22 +917,112 @@ elif page == "Stress Testing":
 
     st.title("Geopolitical Scenario Stress Testing")
 
-    hypothetical = load_csv(
-        DATA_DIR / "stress_tests" / "hypothetical_stress.csv"
+    st.caption(
+        "Conditional portfolio losses under "
+        "historical and hypothetical market shocks"
     )
 
-    contributions = load_csv(
-        DATA_DIR / "stress_tests" / "scenario_contributions.csv"
+    weights = pd.Series(
+        st.session_state["active_weights"],
+        dtype=float,
     )
 
-    scenario = st.selectbox(
-        "Select hypothetical scenario",
-        hypothetical["Scenario"].tolist(),
+    portfolio_value = st.session_state[
+        "active_portfolio_value"
+    ]
+
+    col1, col2 = st.columns(2)
+
+    col1.metric(
+        "Active Portfolio Value",
+        f"${portfolio_value:,.0f}",
     )
 
-    result = hypothetical.loc[
-        hypothetical["Scenario"] == scenario
-    ].iloc[0]
+    col2.metric(
+        "Portfolio Assets",
+        len(weights),
+    )
+
+    with st.expander("View Active Portfolio Allocation"):
+
+        st.dataframe(
+            weights.mul(100).rename("Weight (%)")
+        )
+
+    # Select scenario.
+    scenario_id = st.selectbox(
+        "Geopolitical Scenario",
+        list(app_config["scenarios"].keys()),
+        format_func=lambda key:
+            app_config["scenarios"][key]["name"],
+    )
+
+    scenario = app_config["scenarios"][scenario_id]
+
+    default_shocks = pd.DataFrame({
+        "Asset": list(weights.index),
+        "Weight (%)": weights.values * 100,
+        "Market Shock (%)": [
+            scenario["shocks"][asset] * 100
+            for asset in weights.index
+        ],
+    })
+
+    st.subheader("Scenario Assumptions")
+
+    edited = st.data_editor(
+        default_shocks,
+        hide_index=True,
+        disabled=["Asset", "Weight (%)"],
+        num_rows="fixed",
+        key=f"scenario_editor_{scenario_id}",
+        column_config={
+            "Market Shock (%)":
+                st.column_config.NumberColumn(
+                    min_value=-100.0,
+                    max_value=100.0,
+                    step=1.0,
+                    format="%.1f",
+                    required=True,
+                )
+        },
+    )
+
+    if edited["Market Shock (%)"].isna().any():
+
+        st.warning("Every asset requires a market shock.")
+
+        st.stop()
+
+    shocks = (
+        edited.set_index("Asset")["Market Shock (%)"] / 100
+    ).to_dict()
+
+    # Construct a custom scenario configuration.
+    custom_config = {
+        "risk": {
+            "portfolio_value": portfolio_value,
+        },
+
+        "scenarios": {
+            "custom": {
+                "name": scenario["name"],
+                "shocks": shocks,
+            }
+        },
+    }
+
+    # Reuse the existing stress-testing engine.
+    summary, contributions = hypothetical_stress_tests(
+        weights,
+        custom_config,
+    )
+
+    result = summary.iloc[0]
+
+    st.divider()
+
+    st.subheader("Scenario Results")
 
     col1, col2, col3 = st.columns(3)
 
@@ -732,33 +1037,50 @@ elif page == "Stress Testing":
     )
 
     col3.metric(
-        "Remaining Portfolio Value",
+        "Ending Portfolio Value",
         f"${result['Ending Portfolio Value']:,.0f}",
     )
 
-    selected = contributions.loc[
-        contributions["Scenario"] == scenario
-    ]
-
+    # Scenario loss attribution.
     fig = px.bar(
-        selected,
+        contributions,
         x="Asset",
         y="Dollar Contribution",
+        title="Scenario Profit and Loss Attribution",
         color_discrete_sequence=["#F87171"],
-        title="Scenario Loss Attribution",
     )
+
+    fig.update_layout(height=400)
 
     st.plotly_chart(fig)
 
     st.info(
-        "These are hypothetical market shocks, not "
-        "empirical loss forecasts or conflict probabilities."
+        "Scenario shocks are adjustable hypothetical "
+        "assumptions, not forecasts or estimated "
+        "probabilities of geopolitical events."
     )
 
+    # Recalculate historical stress events using active weights.
     st.subheader("Historical Event Scenarios")
 
-    historical = load_csv(
-        DATA_DIR / "stress_tests" / "historical_stress.csv"
+    returns = load_csv(
+        DATA_DIR / "simple_returns.csv",
+        index_col="Date",
+        parse_dates=True,
+    )
+
+    events = load_csv(
+        REFERENCE_DIR / "taiwan_strait_events.csv",
+        parse_dates=["candidate_us_session"],
+    )
+
+    events = events.loc[events["status"] == "pilot"]
+
+    historical = historical_stress_tests(
+        returns,
+        events,
+        weights,
+        portfolio_value,
     )
 
     st.dataframe(
@@ -767,4 +1089,10 @@ elif page == "Stress Testing":
             ["Portfolio Return"],
         ),
         hide_index=True,
+    )
+
+    st.caption(
+        "Historical scenarios show actual three-session "
+        "portfolio returns, not abnormal returns attributable "
+        "exclusively to geopolitical events."
     )
