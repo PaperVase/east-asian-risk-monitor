@@ -1,0 +1,4 @@
+event_id,event_name,event_date,category,direction,candidate_us_session,primary_source_url,secondary_source_url,status
+TS001,Joint Sword-2024A,2024-05-23,military,escalation,2024-05-23,https://www.mnd.gov.tw/en/Publication/83035,https://www.reuters.com/world/asia-pacific/china-starts-military-drills-around-taiwan-days-after-new-president-takes-office-2024-05-23/,candidate
+TS002,Joint Sword-2024B,2024-10-14,military,escalation,2024-10-14,https://www.mnd.gov.tw/en/news/pressrelease/83576/436,https://www.investing.com/news/world-news/pentagon-slams-destabilizing-chinese-war-games-around-taiwan-3662336,candidate
+TS003,April 2025 Military Exercises,2025-04-01,military,escalation,2025-04-01,https://www.cga.gov.tw/GipOpen/wSite/ct?ctNode=13400&mp=eng&xItem=167572,https://www.reuters.com/world/asia-pacific/chinese-military-says-it-is-conducting-exercises-around-taiwan-2025-03-31/,candidate
