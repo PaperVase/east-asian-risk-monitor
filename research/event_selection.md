@@ -47,3 +47,19 @@ where independent verification is unavailable.
 
 The current dataset contains preliminary pilot events.
 It is not yet an exhaustive historical sample.
+
+## Initial Pilot Sample
+
+The initial analysis uses six major rounds of military
+exercises between August 2022 and December 2025.
+
+Additional documented exercises are retained as candidates
+for an expanded sample.
+
+The pilot sample is defined before calculating event-window
+financial returns. Pilot results are exploratory and must
+not be interpreted as evidence covering all Taiwan Strait
+geopolitical developments between 2015 and 2025.
+
+Trading-session alignment and confounding events remain
+subject to further verification.
