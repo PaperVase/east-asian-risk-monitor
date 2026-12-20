@@ -1,0 +1,61 @@
+project:
+  name: East Asian Geopolitical & Financial Risk Monitor
+
+data:
+  start_date: "2014-01-01"
+  end_date: "2026-02-01"
+  interval: "1d"
+
+study:
+  start_date: "2015-01-01"
+  end_date: "2025-12-31"
+
+assets:
+  EWT: Taiwan Equities
+  SOXX: Semiconductor Equities
+  SPY: US Equity Benchmark
+  ACWI: Global Equity Benchmark
+  MCHI: China Equities
+  EWJ: Japan Equities
+  EWY: South Korea Equities
+  EWH: Hong Kong Equities
+  TSM: Taiwan Semiconductor
+  NVDA: Nvidia
+  AMD: Advanced Micro Devices
+  ASML: Semiconductor Manufacturing Equipment
+  MU: Micron Technology
+  INTC: Intel
+
+asset_groups:
+  primary:
+    - EWT
+    - SOXX
+
+  regional:
+    - EWT
+    - MCHI
+    - EWJ
+    - EWY
+    - EWH
+
+  semiconductor:
+    - SOXX
+    - TSM
+    - NVDA
+    - AMD
+    - ASML
+    - MU
+    - INTC
+
+  benchmarks:
+    - SPY
+    - ACWI
+
+event_study:
+  benchmark: SPY
+  alternative_benchmark: ACWI
+  estimation_start: -140
+  estimation_end: -21
+  event_start: -1
+  event_end: 1
+  significance_level: 0.05
