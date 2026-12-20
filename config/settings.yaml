@@ -59,3 +59,20 @@ event_study:
   event_start: -1
   event_end: 1
   significance_level: 0.05
+
+risk:
+  portfolio_value: 1000000
+
+  portfolio_weights:
+    EWT: 0.20
+    MCHI: 0.15
+    EWJ: 0.15
+    EWY: 0.10
+    EWH: 0.10
+    SOXX: 0.30
+
+  confidence_levels:
+    - 0.95
+    - 0.99
+
+  ewma_lambda: 0.94
