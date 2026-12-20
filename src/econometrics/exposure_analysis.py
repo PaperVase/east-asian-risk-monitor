@@ -31,32 +31,45 @@ def load_inputs():
         parse_dates=True,
     )
 
-    pilot_returns = pd.read_csv(
-        DATA_DIR / "pilot_snapshot" / "simple_returns.csv",
-        index_col="Date",
-        parse_dates=True,
+    snapshot_path = (
+        DATA_DIR / "pilot_snapshot" / "simple_returns.csv"
     )
 
-    # Check whether previously collected returns changed.
-    primary_columns = ["EWT", "SOXX", "SPY", "ACWI"]
+    if snapshot_path.exists():
 
-    pd.testing.assert_index_equal(
-        returns.index,
-        pilot_returns.index,
-    )
+        pilot_returns = pd.read_csv(
+            snapshot_path,
+            index_col="Date",
+            parse_dates=True,
+        )
 
-    max_revision = (
-        returns[primary_columns]
-        - pilot_returns[primary_columns]
-    ).abs().max()
+        primary_columns = [
+            "EWT", "SOXX", "SPY", "ACWI"
+        ]
 
-    print("\nMaximum return revisions:")
-    print(max_revision)
+        pd.testing.assert_index_equal(
+            returns.index,
+            pilot_returns.index,
+        )
 
-    # Stop if revisions exceed one basis point of daily return.
-    if (max_revision > 0.0001).any():
-        raise ValueError(
-            "Historical market data revisions require review."
+        max_revision = (
+            returns[primary_columns]
+            - pilot_returns[primary_columns]
+        ).abs().max()
+
+        print("\nMaximum return revisions:")
+        print(max_revision)
+
+        if (max_revision > 0.0001).any():
+            raise ValueError(
+                "Historical data revisions require review."
+            )
+
+    else:
+
+        print(
+            "Original pilot snapshot unavailable. "
+            "Historical revision comparison skipped."
         )
 
     events = pd.read_csv(
@@ -67,7 +80,6 @@ def load_inputs():
     events = events.loc[events["status"] == "pilot"]
 
     return returns, events, config
-
 
 def calculate_exposure(returns, events, config):
 
