@@ -1,0 +1,27 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Testing
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# Credentials
+.env
+.streamlit/secrets.toml
+
+# Financial datasets
+data/raw/
+data/processed/
+*.db
+*.sqlite
+*.sqlite3
+
+# Operating system
+.DS_Store
+Thumbs.db
