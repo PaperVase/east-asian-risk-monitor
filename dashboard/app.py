@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 sys.path.insert(0, str(ROOT))
 
+from src.econometrics.event_study import run_event_study
+
 from src.risk.portfolio_risk import (
     calculate_portfolio_returns,
     historical_var,
@@ -90,6 +92,7 @@ page = st.sidebar.radio(
         "Market Performance",
         "Geopolitical Events",
         "Event Studies",
+        "Econometric Research Lab",
         "Financial Spillovers",
         "Portfolio Risk",
         "Stress Testing",
@@ -460,7 +463,7 @@ elif page == "Event Studies":
         )
 
         filtered = robustness.loc[
-            robustness["Asset"] == asset
+            robustness["Asset"] == asset 
         ]
 
         st.dataframe(
@@ -474,6 +477,348 @@ elif page == "Event Studies":
         st.image(
             DATA_DIR / "robustness" / "robustness_chart.png"
         )
+
+# =========================================================
+# ECONOMETRIC RESEARCH LAB
+# =========================================================
+
+elif page == "Econometric Research Lab":
+
+    st.title("Econometric Research Lab")
+
+    st.caption(
+        "Interactive OLS market-model event study"
+    )
+
+    returns = load_csv(
+        DATA_DIR / "simple_returns.csv",
+        index_col="Date",
+        parse_dates=True,
+    )
+
+    events = load_csv(
+        REFERENCE_DIR / "taiwan_strait_events.csv",
+        parse_dates=["candidate_us_session"],
+    )
+
+    events = events.loc[events["status"] == "pilot"]
+
+    # -----------------------------------------------------
+    # MODEL CONFIGURATION
+    # -----------------------------------------------------
+
+    st.subheader("Model Configuration")
+
+    col1, col2, col3 = st.columns(3)
+
+    asset = col1.selectbox(
+        "Financial Asset",
+        [
+            ticker for ticker in returns.columns
+            if ticker not in ["SPY", "ACWI"]
+        ],
+    )
+
+    benchmark = col2.selectbox(
+        "Market Benchmark",
+        ["SPY", "ACWI"],
+    )
+
+    event_name = col3.selectbox(
+        "Geopolitical Event",
+        events["event_name"].tolist(),
+    )
+
+    event = events.loc[
+        events["event_name"] == event_name
+    ].iloc[0]
+
+    event_date = event["candidate_us_session"]
+
+    col4, col5 = st.columns(2)
+
+    estimation_length = col4.slider(
+        "Estimation Window Length",
+        min_value=60,
+        max_value=250,
+        value=120,
+        step=10,
+    )
+
+    estimation_end = col5.slider(
+        "Last Estimation Day",
+        min_value=-40,
+        max_value=-11,
+        value=-21,
+    )
+
+    estimation_start = (
+        estimation_end - estimation_length + 1
+    )
+
+    event_start, event_end = st.slider(
+        "Event Window (Relative Trading Days)",
+        min_value=-10,
+        max_value=20,
+        value=(-1, 1),
+    )
+
+    st.caption(
+        f"Estimation window: "
+        f"[{estimation_start}, {estimation_end}] | "
+        f"Event window: [{event_start}, {event_end}] | "
+        f"Event session: {event_date.date()}"
+    )
+
+    if not event_start <= 0 <= event_end:
+
+        st.warning("The event window must include Day 0.")
+
+        st.stop()
+
+    # -----------------------------------------------------
+    # RUN THE ECONOMETRIC MODEL
+    # -----------------------------------------------------
+
+    try:
+
+        results, summary = run_event_study(
+            returns=returns,
+            asset=asset,
+            benchmark=benchmark,
+            event_date=event_date,
+            estimation_start=estimation_start,
+            estimation_end=estimation_end,
+            event_start=event_start,
+            event_end=event_end,
+            significance_level=0.05,
+        )
+
+    except ValueError as error:
+
+        st.warning(str(error))
+
+        st.stop()
+
+    # -----------------------------------------------------
+    # MODEL RESULTS
+    # -----------------------------------------------------
+
+    st.divider()
+
+    st.subheader("Econometric Results")
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric(
+        "Cumulative Abnormal Return",
+        f"{summary['CAR']:.2%}",
+    )
+
+    col2.metric(
+        "Estimated Market Beta",
+        f"{summary['Beta']:.3f}",
+    )
+
+    col3.metric(
+        "R²",
+        f"{summary['R Squared']:.3f}",
+    )
+
+    col4.metric(
+        "P-Value",
+        f"{summary['P Value']:.4f}",
+    )
+
+    col5, col6, col7 = st.columns(3)
+
+    col5.metric(
+        "T-Statistic",
+        f"{summary['T Statistic']:.3f}",
+    )
+
+    col6.metric(
+        "95% Confidence Interval",
+        f"{summary['CI Lower']:.2%} to "
+        f"{summary['CI Upper']:.2%}",
+    )
+
+    col7.metric(
+        "Estimation Observations",
+        summary["Estimation Observations"],
+    )
+
+    if summary["P Value"] < 0.05:
+
+        st.warning(
+            "The individual event test is statistically "
+            "significant at the unadjusted 5% level."
+        )
+
+    else:
+
+        st.info(
+            "The individual event test does not reject "
+            "the null hypothesis at the 5% level."
+        )
+
+    # -----------------------------------------------------
+    # VISUALIZATIONS
+    # -----------------------------------------------------
+
+    tab1, tab2, tab3 = st.tabs([
+        "Abnormal Returns",
+        "Market Model Regression",
+        "Daily Observations",
+    ])
+
+    with tab1:
+
+        chart = results.copy()
+
+        chart["CAR (%)"] = (
+            chart["Cumulative Abnormal Return"] * 100
+        )
+
+        fig = px.line(
+            chart,
+            x="Relative Day",
+            y="CAR (%)",
+            markers=True,
+            color_discrete_sequence=COLORS,
+        )
+
+        fig.add_vline(
+            x=0,
+            line_dash="dash",
+            line_color="#94A3B8",
+        )
+
+        fig.add_hline(
+            y=0,
+            line_dash="dot",
+            line_color="#64748B",
+        )
+
+        fig.update_xaxes(dtick=1)
+
+        st.plotly_chart(fig)
+
+        daily = chart[[
+            "Relative Day",
+            "Actual Return",
+            "Expected Return",
+        ]].copy()
+
+        daily["Actual Return"] *= 100
+        daily["Expected Return"] *= 100
+
+        fig_daily = px.bar(
+            daily,
+            x="Relative Day",
+            y=[
+                "Actual Return",
+                "Expected Return",
+            ],
+            barmode="group",
+            color_discrete_sequence=COLORS,
+            labels={
+                "value": "Return (%)",
+                "variable": "Return Type",
+            },
+            title="Actual vs. Model-Expected Returns",
+        )
+
+        st.plotly_chart(fig_daily)
+
+    with tab2:
+
+        st.subheader("OLS Market Model")
+
+        st.latex(
+            r"R_{i,t} = \alpha_i + \beta_i R_{m,t} "
+            r"+ \epsilon_{i,t}"
+        )
+
+        position = returns.index.get_loc(event_date)
+
+        estimation = returns.iloc[
+            position + estimation_start:
+            position + estimation_end + 1
+        ][[asset, benchmark]].copy()
+
+        estimation["Fitted Return"] = (
+            summary["Alpha"]
+            + summary["Beta"] * estimation[benchmark]
+        )
+
+        estimation *= 100
+
+        estimation = estimation.sort_values(benchmark)
+
+        fig_regression = px.scatter(
+            estimation,
+            x=benchmark,
+            y=asset,
+            opacity=0.65,
+            color_discrete_sequence=["#4EA5FF"],
+            labels={
+                benchmark: f"{benchmark} Return (%)",
+                asset: f"{asset} Return (%)",
+            },
+        )
+
+        fig_regression.add_scatter(
+            x=estimation[benchmark],
+            y=estimation["Fitted Return"],
+            mode="lines",
+            name="OLS Regression",
+            line=dict(
+                color="#F5B942",
+                width=3,
+            ),
+        )
+
+        fig_regression.update_layout(height=450)
+
+        st.plotly_chart(fig_regression)
+
+        st.write(
+            f"Estimated daily alpha: "
+            f"{summary['Alpha']:.4%}"
+        )
+
+        st.write(
+            f"Estimated market beta: "
+            f"{summary['Beta']:.4f}"
+        )
+
+        st.write(
+            f"Model R²: "
+            f"{summary['R Squared']:.4f}"
+        )
+
+    with tab3:
+
+        st.dataframe(
+            percentage_table(
+                results,
+                [
+                    "Actual Return",
+                    "Expected Return",
+                    "Abnormal Return",
+                    "Cumulative Abnormal Return",
+                ],
+            )
+        )
+
+    st.caption(
+        "Interactive model specifications are exploratory. "
+        "P-values are unadjusted individual tests and do "
+        "not account for repeated testing across user-selected "
+        "specifications. Results do not overwrite the "
+        "predefined research outputs."
+    )
 
 # =========================================================
 # FINANCIAL SPILLOVERS
