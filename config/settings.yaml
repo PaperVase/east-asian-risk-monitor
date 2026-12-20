@@ -76,3 +76,35 @@ risk:
     - 0.99
 
   ewma_lambda: 0.94
+
+scenarios:
+
+  diplomatic_escalation:
+    name: Regional Diplomatic Escalation
+    shocks:
+      EWT: -0.05
+      MCHI: -0.03
+      EWJ: -0.02
+      EWY: -0.03
+      EWH: -0.03
+      SOXX: -0.04
+
+  semiconductor_disruption:
+    name: Semiconductor Supply Disruption
+    shocks:
+      EWT: -0.12
+      MCHI: -0.05
+      EWJ: -0.06
+      EWY: -0.08
+      EWH: -0.05
+      SOXX: -0.18
+
+  severe_escalation:
+    name: Severe Regional Escalation
+    shocks:
+      EWT: -0.25
+      MCHI: -0.15
+      EWJ: -0.12
+      EWY: -0.15
+      EWH: -0.15
+      SOXX: -0.25
